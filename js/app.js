@@ -239,7 +239,7 @@ function renderHermanos() {
         </div>
         <div class="ausencias-box">
           ${chips || '<span class="hint">Sin ausencias registradas.</span>'}
-          <div><button class="ausencia-toggle" onclick="toggleAusenciaForm('${hermano.id}')">🚫 Marcar que no estará en algunas fechas</button></div>
+          <div><button class="ausencia-toggle" onclick="toggleAusenciaForm('${hermano.id}')">🚫 Marcar no disponibilidad</button></div>
           <div class="ausencia-form" id="ausencia-form-${hermano.id}">
             <div class="field"><label>Desde</label><input type="date" id="ausencia-desde-${hermano.id}"></div>
             <div class="field"><label>Hasta</label><input type="date" id="ausencia-hasta-${hermano.id}"></div>
