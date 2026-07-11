@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Olivos del Norte · Control de Asignaciones y Cuentas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+<section id="login-screen">
+  <div class="card login-card">
+    <div class="login-brand">
+      <div class="brand-mark">ON</div>
+      <h1>Olivos del Norte</h1>
+      <p class="section-sub">
+        Control de asignaciones y cuentas
+      </p>
+    </div>
+
+    <form id="login-form">
+      <div class="field login-field">
+        <label>Correo electrónico</label>
+        <input
+          type="email"
+          id="login-email"
+          autocomplete="email"
+          required
+        >
+      </div>
+
+      <div class="field login-field-password">
+        <label>Contraseña</label>
+        <input
+          type="password"
+          id="login-password"
+          autocomplete="current-password"
+          required
+        >
+      </div>
+
+      <button
+        class="btn btn-gold login-submit"
+        type="submit"
+        id="login-btn"
+      >
+        Iniciar sesión
+      </button>
+
+      <p id="login-error" class="login-error"></p>
+    </form>
+  </div>
+</section>
+<div id="app-screen" style="display:none;">
+<header class="top">
+  <div class="shell-inner">
+    <div class="brand-row">
+      <div class="brand">
+        <div class="brand-mark">ON</div>
+        <div class="brand-text">
+          <p class="eyebrow">Congregación</p>
+          <h1>Olivos del Norte</h1>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="asignaciones" onclick="switchTab('asignaciones')"><span class="dot"></span> Asignaciones</button>
+          <button class="tab-btn" data-tab="cuentas" onclick="switchTab('cuentas')"><span class="dot"></span> Cuentas</button>
+        </div>
+        <button class="btn btn-ghost btn-sm logout-btn" type="button" onclick="cerrarSesion()">Salir</button>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="shell">
+
+  <!-- ========================= TAB: ASIGNACIONES ========================= -->
+  <section id="tab-asignaciones" class="stack">
+
+    <div class="print-only print-heading">
+      <h1>Olivos del Norte</h1>
+      <p id="print-subtitulo">Programa de Audio y Video · Acomodadores</p>
+    </div>
+
+    <div class="grid-2">
+      <!-- Hermanos -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:2px;">
+          <h2 class="section-title" style="margin:0;">👤 Hermanos disponibles</h2>
+          <button class="btn btn-gold btn-sm" onclick="abrirModalHermano()">＋ Nuevo</button>
+        </div>
+        <p class="section-sub">Marca en qué asignaciones puede servir cada hermano.</p>
+
+        <div class="people-list" id="lista-hermanos"></div>
+      </div>
+
+      <!-- Generador -->
+      <div class="card">
+        <h2 class="section-title">🗓️ Generar programa mensual</h2>
+        <p class="section-sub">Se asigna automáticamente evitando que un hermano quede dos veces la misma semana.</p>
+        <div class="row" style="margin-bottom:14px;">
+          <div class="field">
+            <label>Mes a programar</label>
+            <input type="month" id="mes-programa">
+          </div>
+          <button class="btn btn-gold" onclick="generarPrograma()">⚙️ Generar programa</button>
+        </div>
+        <div class="hint">
+          El generador rota entre los hermanos disponibles para repartir el servicio de forma pareja mes con mes.
+          Puedes ajustar manualmente cualquier casilla después de generar.
+        </div>
+        <div class="divider"></div>
+        <div class="row">
+          <button class="btn btn-teal" onclick="guardarPrograma()">💾 Guardar cambios</button>
+          <button class="btn btn-ghost" onclick="generarPDF()">⬇ Descargar PDF</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="section-title" id="titulo-programa">Programa del mes</h2>
+      <p class="section-sub">Entrada · Auditorio (2) · Audio y Video (2) · Micrófonos (2) · Plataforma — semana de martes a domingo.</p>
+      <div id="semanas"></div>
+    </div>
+
+    <div class="card notes-card" style="font-size:13px;color:var(--text-mute);">
+      <strong style="color:var(--text-dark);">Notas:</strong>
+      <ol style="margin:8px 0 0 18px;padding:0;line-height:1.6;">
+        <li>Por favor estemos presentes para atender nuestras asignaciones al menos <strong>30 minutos</strong> antes que inicie la reunión; si no puedes atender, infórmalo con anticipación.</li>
+        <li>Uno de los acomodadores de auditorio acompañará al de entrada a inspeccionar el estacionamiento (chaleco reflectivo y linterna); el otro vigilará la puerta durante la inspección.</li>
+        <li>El acomodador de entrada cerrará la puerta 15 minutos después de iniciada la reunión.</li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ========================= TAB: CUENTAS ========================= -->
+  <section id="tab-cuentas" class="stack" style="display:none;">
+
+    <div class="card">
+      <h2 class="section-title">➕ Registrar donativos de la reunión</h2>
+      <p class="section-sub">Anota lo recaudado en cada reunión y quién lo contó / entregó.</p>
+      <div class="row">
+        <div class="field">
+          <label>Fecha</label>
+          <input type="date" id="c-fecha">
+        </div>
+        <div class="field">
+          <label>Reunión</label>
+          <select id="c-tipo">
+            <option value="Entre semana">Entre semana (martes)</option>
+            <option value="Fin de semana">Fin de semana (domingo)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Gastos de la congregación (Q)</label>
+          <input type="number" id="c-gastos" min="0" step="0.01" placeholder="0.00">
+        </div>
+        <div class="field">
+          <label>Obra mundial (Q)</label>
+          <input type="number" id="c-obra" min="0" step="0.01" placeholder="0.00">
+        </div>
+        <div class="field" style="flex:1;min-width:160px;">
+          <label>Generador (contó)</label>
+          <input type="text" id="c-generador" placeholder="Ej. Haroldo González">
+        </div>
+        <div class="field" style="width:150px;">
+          <label>Verificador</label>
+          <input type="text" id="c-verificador" placeholder="Salvador Paz">
+        </div>
+        <button class="btn btn-teal" onclick="agregarCuenta()">Guardar registro</button>
+      </div>
+    </div>
+
+    <div class="summary-cards">
+      <div class="sum-card gastos">
+        <div class="label">Gastos de la congregación</div>
+        <div class="value mono" id="sum-gastos">Q 0.00</div>
+      </div>
+      <div class="sum-card obra">
+        <div class="label">Obra mundial</div>
+        <div class="value mono" id="sum-obra">Q 0.00</div>
+      </div>
+      <div class="sum-card total">
+        <div class="label">Total recaudado</div>
+        <div class="value mono" id="sum-total">Q 0.00</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <h2 class="section-title" style="margin:0;">📒 Historial de registros</h2>
+        <div class="row" style="gap:8px;">
+          <input type="month" id="filtro-mes-cuentas" onchange="renderCuentas()">
+          <button class="btn btn-ghost" onclick="limpiarFiltroCuentas()">Ver todo</button>
+          <button class="btn btn-gold" onclick="exportarExcel()">⬇ Exportar a Excel</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="ledger">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Reunión</th>
+              <th style="text-align:right;">Gastos congr.</th>
+              <th style="text-align:right;">Obra mundial</th>
+              <th style="text-align:right;">Total</th>
+              <th>Generador</th>
+              <th>Verificador</th>
+              <th class="no-print"></th>
+            </tr>
+          </thead>
+          <tbody id="cuerpo-cuentas"></tbody>
+        </table>
+      </div>
+      <div id="cuentas-vacio" class="empty-state" style="display:none;">
+        <div class="glyph">📭</div>
+        Aún no hay registros para este periodo.
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<footer class="foot">Olivos del Norte · Herramienta interna de audio y video / acomodadores y cuentas — acceso privado mediante Supabase Auth.</footer>
+<div id="toast"></div>
+
+<div class="modal-backdrop" id="modal-hermano" onclick="if(event.target===this) cerrarModalHermano()">
+  <div class="modal-card">
+    <h3 class="display" style="margin:0 0 4px;font-size:19px;" id="modal-hermano-titulo">Nuevo hermano</h3>
+    <p class="section-sub" style="margin-bottom:16px;">Se agregará a la lista y podrás incluirlo la próxima vez que generes el programa.</p>
+    <div class="field" style="margin-bottom:14px;">
+      <label>Nombre</label>
+      <input type="text" id="nuevo-nombre" placeholder="Ej. Cristofer Campos">
+    </div>
+    <div class="field">
+      <label>Puede servir en</label>
+      <div class="role-check-group" id="nuevo-roles"></div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:20px;gap:10px;">
+      <button class="btn btn-ghost" onclick="cerrarModalHermano()">Cancelar</button>
+      <button class="btn btn-gold" onclick="agregarHermano()" id="modal-hermano-guardar">Guardar hermano</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="modal-participacion" onclick="if(event.target===this) cerrarModalParticipacion()">
+  <div class="modal-card">
+    <h3 class="display" style="margin:0 0 2px;font-size:19px;" id="participacion-nombre">Hermano</h3>
+    <p class="section-sub" id="participacion-mes" style="margin-bottom:16px;">Participación</p>
+
+    <div class="sum-card total" style="margin-bottom:16px;">
+      <div class="label">Total de asignaciones</div>
+      <div class="value mono" id="participacion-total">0</div>
+    </div>
+
+    <div id="participacion-desglose"></div>
+
+    <div class="row" style="justify-content:flex-end;margin-top:20px;">
+      <button class="btn btn-ghost" onclick="cerrarModalParticipacion()">Cerrar</button>
+    </div>
+  </div>
+</div>
+<script src="js/supabase.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
