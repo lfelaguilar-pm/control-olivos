@@ -1,52 +1,80 @@
 "use strict";
 
 const ROLES = [
-  {key:'entrada', label:'Entrada'},
-  {key:'auditorio', label:'Auditorio'},
-  {key:'audioVideo', label:'Audio y Video'},
-  {key:'microfonos', label:'Micrófonos'},
-  {key:'plataforma', label:'Plataforma'},
+  { key: "entrada", label: "Entrada" },
+  { key: "auditorio", label: "Auditorio" },
+  { key: "audioVideo", label: "Audio y Video" },
+  { key: "microfonos", label: "Micrófonos" },
+  { key: "plataforma", label: "Plataforma" },
 ];
-const ROLE_LABEL = Object.fromEntries(ROLES.map(r=>[r.key,r.label]));
+
+const SLOTS = [
+  { key: "entrada", role: "entrada", label: "Entrada" },
+  { key: "auditorio1", role: "auditorio", label: "Auditorio 1" },
+  { key: "auditorio2", role: "auditorio", label: "Auditorio 2" },
+  { key: "audioVideo1", role: "audioVideo", label: "Audio y Video 1" },
+  { key: "audioVideo2", role: "audioVideo", label: "Audio y Video 2" },
+  { key: "microfonos1", role: "microfonos", label: "Micrófonos 1" },
+  { key: "microfonos2", role: "microfonos", label: "Micrófonos 2" },
+  { key: "plataforma", role: "plataforma", label: "Plataforma" },
+];
+
+const MESES_ABR = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
 let hermanos = [];
-let rotacion = {};       // {role: nextIndex}
-let programas = {};      // {mesKey: [ {inicio, fin, asign:{entrada, auditorio1, auditorio2, audioVideo, microfonos, plataforma}} ]}
-let cuentas = [];         // [{id, fecha, tipo, gastos, obra, responsable}]
+let programas = {};
+let cuentas = [];
+let rotacion = {};
 let mesActual = null;
+let hermanoEnEdicion = null;
 
-const MESES_ABR = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-
-function toast(msg){
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.add('show');
+function toast(message) {
+  const element = document.getElementById("toast");
+  element.textContent = message;
+  element.classList.add("show");
   clearTimeout(window.__toastTimer);
-  window.__toastTimer = setTimeout(()=>t.classList.remove('show'), 2200);
+  window.__toastTimer = setTimeout(() => element.classList.remove("show"), 2400);
 }
 
-
-function mostrarLogin(){
-  document.getElementById('login-screen').style.display = 'flex';
-  document.getElementById('app-screen').style.display = 'none';
+function storageGet(key, fallback) {
+  try {
+    const raw = localStorage.getItem(`control-olivos:${key}`);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch (error) {
+    console.error(`No se pudo leer ${key}:`, error);
+    return fallback;
+  }
 }
 
-function mostrarAplicacion(){
-  document.getElementById('login-screen').style.display = 'none';
-  document.getElementById('app-screen').style.display = 'block';
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(`control-olivos:${key}`, JSON.stringify(value));
+  } catch (error) {
+    console.error(`No se pudo guardar ${key}:`, error);
+  }
 }
 
-async function iniciarSesion(email, password){
+function mostrarLogin() {
+  document.getElementById("login-screen").style.display = "flex";
+  document.getElementById("app-screen").style.display = "none";
+}
+
+function mostrarAplicacion() {
+  document.getElementById("login-screen").style.display = "none";
+  document.getElementById("app-screen").style.display = "block";
+}
+
+async function iniciarSesion(email, password) {
   const { data, error } = await db.auth.signInWithPassword({ email, password });
-  if(error) throw error;
+  if (error) throw error;
   return data;
 }
 
-async function cerrarSesion(){
+async function cerrarSesion() {
   const { error } = await db.auth.signOut();
-  if(error){
-    console.error('Error cerrando sesión:', error);
-    toast('No fue posible cerrar la sesión.');
+  if (error) {
+    console.error(error);
+    toast("No fue posible cerrar la sesión.");
     return;
   }
   hermanos = [];
@@ -55,9 +83,9 @@ async function cerrarSesion(){
   mostrarLogin();
 }
 
-async function verificarSesion(){
+async function verificarSesion() {
   const { data: { session }, error } = await db.auth.getSession();
-  if(error || !session){
+  if (error || !session) {
     mostrarLogin();
     return false;
   }
@@ -65,770 +93,673 @@ async function verificarSesion(){
   return true;
 }
 
-function obtenerAusenciasLocales(){
-  return storageGet('ausencias', {});
-}
+async function cargarHermanosYAusencias() {
+  const [{ data: hermanosData, error: hermanosError }, { data: ausenciasData, error: ausenciasError }] = await Promise.all([
+    db.from("hermanos").select("id,nombre,roles,activo").eq("activo", true).order("nombre", { ascending: true }),
+    db.from("ausencias").select("id,hermano_id,desde,hasta").order("desde", { ascending: true }),
+  ]);
 
-function guardarAusenciasLocales(){
-  const mapa = {};
-  hermanos.forEach(h => { mapa[h.id] = h.ausencias || []; });
-  storageSet('ausencias', mapa);
-}
+  if (hermanosError) throw hermanosError;
+  if (ausenciasError) throw ausenciasError;
 
-async function cargarHermanos(){
-  const { data, error } = await db
-    .from('hermanos')
-    .select('id, nombre, roles, activo')
-    .eq('activo', true)
-    .order('nombre', { ascending: true });
+  const ausenciasPorHermano = new Map();
+  (ausenciasData || []).forEach((ausencia) => {
+    if (!ausenciasPorHermano.has(ausencia.hermano_id)) ausenciasPorHermano.set(ausencia.hermano_id, []);
+    ausenciasPorHermano.get(ausencia.hermano_id).push({
+      id: ausencia.id,
+      desde: ausencia.desde,
+      hasta: ausencia.hasta,
+    });
+  });
 
-  if(error) throw error;
-
-  const ausencias = obtenerAusenciasLocales();
-  hermanos = (data || []).map(h => ({
-    id: h.id,
-    nombre: h.nombre,
-    roles: Array.isArray(h.roles) ? h.roles : [],
-    ausencias: Array.isArray(ausencias[h.id]) ? ausencias[h.id] : []
+  hermanos = (hermanosData || []).map((hermano) => ({
+    id: hermano.id,
+    nombre: hermano.nombre,
+    roles: Array.isArray(hermano.roles) ? hermano.roles : [],
+    ausencias: ausenciasPorHermano.get(hermano.id) || [],
   }));
 }
 
-function storageGet(key, fallback){
-  try{
-    const raw = localStorage.getItem(`control-olivos:${key}`);
-    return raw === null ? fallback : JSON.parse(raw);
-  }catch(error){
-    console.error(`No se pudo leer ${key} de localStorage:`, error);
-    return fallback;
-  }
+async function cargarProgramas() {
+  const { data, error } = await db
+    .from("programas")
+    .select("id,mes,semana,inicio,fin,asignaciones")
+    .order("mes", { ascending: true })
+    .order("semana", { ascending: true });
+
+  if (error) throw error;
+
+  programas = {};
+  (data || []).forEach((row) => {
+    if (!programas[row.mes]) programas[row.mes] = [];
+    programas[row.mes].push({
+      id: row.id,
+      inicio: row.inicio,
+      fin: row.fin,
+      asign: row.asignaciones || {},
+      semana: row.semana,
+    });
+  });
+
+  Object.keys(programas).forEach((mes) => {
+    programas[mes].sort((a, b) => a.semana - b.semana);
+  });
 }
 
-function storageSet(key, value){
-  try{
-    localStorage.setItem(`control-olivos:${key}`, JSON.stringify(value));
-  }catch(error){
-    console.error(`No se pudo guardar ${key} en localStorage:`, error);
-  }
+async function cargarCuentas() {
+  const { data, error } = await db
+    .from("cuentas")
+    .select("id,fecha,tipo,gastos,obra,generador,verificador")
+    .order("fecha", { ascending: false });
+
+  if (error) throw error;
+
+  cuentas = (data || []).map((row) => ({
+    ...row,
+    gastos: Number(row.gastos) || 0,
+    obra: Number(row.obra) || 0,
+  }));
 }
 
-/* ============================================================
-   INICIALIZACIÓN
-   ============================================================ */
-async function init(){
-  try{
-    await cargarHermanos();
-  }catch(error){
-    console.error('Error cargando hermanos:', error);
-    hermanos = [];
-    toast('No fue posible cargar los hermanos.');
+async function init() {
+  try {
+    await Promise.all([cargarHermanosYAusencias(), cargarProgramas(), cargarCuentas()]);
+  } catch (error) {
+    console.error("Error cargando datos:", error);
+    toast("No fue posible cargar todos los datos.");
   }
 
-  rotacion = storageGet('rotacion', {});
-  programas = storageGet('programas', {});
-  cuentas = storageGet('cuentas', []);
-
+  rotacion = storageGet("rotacion", {});
   renderRoleChecklist();
   renderHermanos();
 
   const hoy = new Date();
-  const mesInput = document.getElementById('mes-programa');
-  mesInput.value = `${hoy.getFullYear()}-${String(hoy.getMonth()+1).padStart(2,'0')}`;
+  const mesInput = document.getElementById("mes-programa");
+  mesInput.value = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
   mesActual = mesInput.value;
   renderPrograma(mesActual);
 
-  document.getElementById('c-fecha').value = hoy.toISOString().slice(0,10);
+  document.getElementById("c-fecha").value = hoy.toISOString().slice(0, 10);
   renderCuentas();
 }
 
-async function iniciarApp(){
-  const tieneSesion = await verificarSesion();
-  if(tieneSesion) await init();
+async function iniciarApp() {
+  if (await verificarSesion()) await init();
 }
 
-function switchTab(tab){
-  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active', b.dataset.tab===tab));
-  document.getElementById('tab-asignaciones').style.display = tab==='asignaciones' ? '' : 'none';
-  document.getElementById('tab-cuentas').style.display = tab==='cuentas' ? '' : 'none';
+function switchTab(tab) {
+  document.querySelectorAll(".tab-btn").forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === tab);
+  });
+  document.getElementById("tab-asignaciones").style.display = tab === "asignaciones" ? "" : "none";
+  document.getElementById("tab-cuentas").style.display = tab === "cuentas" ? "" : "none";
 }
 
-/* ============================================================
-   HERMANOS
-   ============================================================ */
-function renderRoleChecklist(){
-  const box = document.getElementById('nuevo-roles');
-  box.innerHTML = ROLES.map(r=>`
-    <label class="role-check" data-role="${r.key}">
-      <input type="checkbox" value="${r.key}" onchange="toggleRoleCheck(this)">
-      ${r.label}
+function renderRoleChecklist() {
+  document.getElementById("nuevo-roles").innerHTML = ROLES.map((role) => `
+    <label class="role-check" data-role="${role.key}">
+      <input type="checkbox" value="${role.key}" onchange="toggleRoleCheck(this)">
+      ${role.label}
     </label>
-  `).join('');
-}
-function toggleRoleCheck(input){
-  input.closest('.role-check').classList.toggle('checked', input.checked);
+  `).join("");
 }
 
-function renderHermanos(){
-  const box = document.getElementById('lista-hermanos');
-  if(hermanos.length===0){
-    box.innerHTML = `<div class="empty-state"><div class="glyph">🙋</div>Agrega al primer hermano arriba.</div>`;
+function toggleRoleCheck(input) {
+  input.closest(".role-check").classList.toggle("checked", input.checked);
+}
+
+function renderHermanos() {
+  const box = document.getElementById("lista-hermanos");
+  if (!hermanos.length) {
+    box.innerHTML = '<div class="empty-state"><div class="glyph">🙋</div>Agrega al primer hermano arriba.</div>';
     return;
   }
-  box.innerHTML = hermanos.map(h=>{
-    const ausencias = h.ausencias || [];
-    const chips = ausencias.map((a,i)=>`
-      <span class="ausencia-chip">🚫 ${fmtRangoCorto(a.desde)} – ${fmtRangoCorto(a.hasta)}
-        <button onclick="eliminarAusencia('${h.id}', ${i})" title="Quitar ausencia">✕</button>
+
+  box.innerHTML = hermanos.map((hermano) => {
+    const chips = (hermano.ausencias || []).map((ausencia) => `
+      <span class="ausencia-chip">🚫 ${fmtRangoCorto(ausencia.desde)} – ${fmtRangoCorto(ausencia.hasta)}
+        <button onclick="eliminarAusencia('${hermano.id}','${ausencia.id}')" title="Quitar ausencia">✕</button>
       </span>
-    `).join('');
+    `).join("");
+
     return `
-    <div class="person-row" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
-        <div>
-          <strong>${h.nombre}</strong>
-          <div class="roles">
-            ${ROLES.map(r=>`<span class="role-chip ${h.roles.includes(r.key)?'on':''}">${r.label}</span>`).join('')}
+      <div class="person-row" style="display:flex;flex-direction:column;align-items:stretch;gap:8px;">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+          <div>
+            <strong>${escapeHTML(hermano.nombre)}</strong>
+            <div class="roles">
+              ${ROLES.map((role) => `<span class="role-chip ${hermano.roles.includes(role.key) ? "on" : ""}">${role.label}</span>`).join("")}
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn btn-sm btn-ghost" onclick="verParticipacion('${hermano.id}')" title="Ver participación del último mes">📊</button>
+            <button class="btn btn-sm btn-ghost" onclick="editarHermano('${hermano.id}')" title="Editar hermano">✎</button>
+            <button class="btn btn-sm btn-danger" onclick="eliminarHermano('${hermano.id}')">Quitar</button>
           </div>
         </div>
-        <div style="display:flex;gap:6px;flex-shrink:0;">
-          <button class="btn btn-sm btn-ghost" onclick="verParticipacion('${h.id}')" title="Ver participación del último mes">📊</button>
-          <button class="btn btn-sm btn-ghost" onclick="editarHermano('${h.id}')" title="Editar hermano">✎</button>
-          <button class="btn btn-sm btn-danger" onclick="eliminarHermano('${h.id}')">Quitar</button>
+        <div class="ausencias-box">
+          ${chips || '<span class="hint">Sin ausencias registradas.</span>'}
+          <div><button class="ausencia-toggle" onclick="toggleAusenciaForm('${hermano.id}')">🚫 Marcar que no estará en algunas fechas</button></div>
+          <div class="ausencia-form" id="ausencia-form-${hermano.id}">
+            <div class="field"><label>Desde</label><input type="date" id="ausencia-desde-${hermano.id}"></div>
+            <div class="field"><label>Hasta</label><input type="date" id="ausencia-hasta-${hermano.id}"></div>
+            <button class="btn btn-sm btn-gold" onclick="agregarAusencia('${hermano.id}')">Agregar</button>
+          </div>
         </div>
       </div>
-
-      <div class="ausencias-box">
-        ${chips || '<span class="hint">Sin ausencias registradas.</span>'}
-        <div>
-          <button class="ausencia-toggle" onclick="toggleAusenciaForm('${h.id}')">🚫 Marcar que no estará en algunas fechas</button>
-        </div>
-        <div class="ausencia-form" id="ausencia-form-${h.id}">
-          <div class="field">
-            <label>Desde</label>
-            <input type="date" id="ausencia-desde-${h.id}">
-          </div>
-          <div class="field">
-            <label>Hasta</label>
-            <input type="date" id="ausencia-hasta-${h.id}">
-          </div>
-          <button class="btn btn-sm btn-gold" onclick="agregarAusencia('${h.id}')">Agregar</button>
-        </div>
-      </div>
-    </div>
-  `;
-  }).join('');
+    `;
+  }).join("");
 }
 
-let hermanoEnEdicion = null;
-
-function abrirModalHermano(){
+function abrirModalHermano() {
   hermanoEnEdicion = null;
-  document.getElementById('modal-hermano-titulo').textContent = 'Nuevo hermano';
-  document.getElementById('modal-hermano-guardar').textContent = 'Guardar hermano';
-  document.getElementById('modal-hermano').classList.add('open');
-  document.getElementById('nuevo-nombre').focus();
+  document.getElementById("modal-hermano-titulo").textContent = "Nuevo hermano";
+  document.getElementById("modal-hermano-guardar").textContent = "Guardar hermano";
+  document.getElementById("modal-hermano").classList.add("open");
+  document.getElementById("nuevo-nombre").focus();
 }
 
-function editarHermano(id){
-  const h = hermanos.find(x=>x.id===id);
-  if(!h) return;
+function editarHermano(id) {
+  const hermano = hermanos.find((item) => item.id === id);
+  if (!hermano) return;
   hermanoEnEdicion = id;
-  document.getElementById('modal-hermano-titulo').textContent = 'Editar hermano';
-  document.getElementById('modal-hermano-guardar').textContent = 'Guardar cambios';
-  document.getElementById('nuevo-nombre').value = h.nombre;
-  document.querySelectorAll('#nuevo-roles input').forEach(i=>{
-    i.checked = h.roles.includes(i.value);
-    i.closest('.role-check').classList.toggle('checked', i.checked);
+  document.getElementById("modal-hermano-titulo").textContent = "Editar hermano";
+  document.getElementById("modal-hermano-guardar").textContent = "Guardar cambios";
+  document.getElementById("nuevo-nombre").value = hermano.nombre;
+  document.querySelectorAll("#nuevo-roles input").forEach((input) => {
+    input.checked = hermano.roles.includes(input.value);
+    input.closest(".role-check").classList.toggle("checked", input.checked);
   });
-  document.getElementById('modal-hermano').classList.add('open');
-  document.getElementById('nuevo-nombre').focus();
+  document.getElementById("modal-hermano").classList.add("open");
 }
 
-function cerrarModalHermano(){
+function cerrarModalHermano() {
   hermanoEnEdicion = null;
-  document.getElementById('modal-hermano').classList.remove('open');
-  document.getElementById('nuevo-nombre').value='';
-  document.querySelectorAll('#nuevo-roles input').forEach(i=>{i.checked=false; i.closest('.role-check').classList.remove('checked');});
-}
-
-function verParticipacion(id){
-  const h = hermanos.find(x=>x.id===id);
-  if(!h) return;
-
-  const hoy = new Date();
-  const dMesPasado = new Date(hoy.getFullYear(), hoy.getMonth()-1, 1);
-  const mesKey = `${dMesPasado.getFullYear()}-${String(dMesPasado.getMonth()+1).padStart(2,'0')}`;
-  const mesLabel = `${MESES_ABR[dMesPasado.getMonth()]} ${dMesPasado.getFullYear()}`;
-
-  const semanas = programas[mesKey] || [];
-  const conteoPorRol = {};
-  ROLES.forEach(r=>conteoPorRol[r.key]=0);
-  let total = 0;
-
-  semanas.forEach(sem=>{
-    SLOTS.forEach(s=>{
-      if(sem.asign[s.key] === id){
-        conteoPorRol[s.role] = (conteoPorRol[s.role]||0) + 1;
-        total++;
-      }
-    });
+  document.getElementById("modal-hermano").classList.remove("open");
+  document.getElementById("nuevo-nombre").value = "";
+  document.querySelectorAll("#nuevo-roles input").forEach((input) => {
+    input.checked = false;
+    input.closest(".role-check").classList.remove("checked");
   });
-
-  document.getElementById('participacion-nombre').textContent = h.nombre;
-  document.getElementById('participacion-mes').textContent = `Participación en ${mesLabel}`;
-  document.getElementById('participacion-total').textContent = total;
-
-  const desglose = document.getElementById('participacion-desglose');
-  if(semanas.length===0){
-    desglose.innerHTML = `<p class="hint">No hay un programa generado para ${mesLabel}, así que no hay datos que mostrar.</p>`;
-  } else {
-    desglose.innerHTML = ROLES.filter(r=>h.roles.includes(r.key)).map(r=>`
-      <div class="row" style="justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);">
-        <span>${r.label}</span>
-        <strong class="mono">${conteoPorRol[r.key]}</strong>
-      </div>
-    `).join('');
-  }
-
-  document.getElementById('modal-participacion').classList.add('open');
 }
 
-function cerrarModalParticipacion(){
-  document.getElementById('modal-participacion').classList.remove('open');
-}
+async function agregarHermano() {
+  const nombre = document.getElementById("nuevo-nombre").value.trim();
+  const roles = Array.from(document.querySelectorAll("#nuevo-roles input:checked")).map((input) => input.value);
+  if (!nombre) return toast("Escribe un nombre.");
+  if (!roles.length) return toast("Marca al menos una asignación.");
 
-async function agregarHermano(){
-  const nombre = document.getElementById('nuevo-nombre').value.trim();
-  if(!nombre){ toast('Escribe un nombre.'); return; }
+  const button = document.getElementById("modal-hermano-guardar");
+  button.disabled = true;
 
-  const roles = Array.from(document.querySelectorAll('#nuevo-roles input:checked')).map(i=>i.value);
-  if(roles.length===0){ toast('Marca al menos una asignación.'); return; }
-
-  const guardarBtn = document.getElementById('modal-hermano-guardar');
-  guardarBtn.disabled = true;
-
-  try{
-    if(hermanoEnEdicion){
-      const { error } = await db
-        .from('hermanos')
-        .update({ nombre, roles, updated_at: new Date().toISOString() })
-        .eq('id', hermanoEnEdicion);
-      if(error) throw error;
-
-      const h = hermanos.find(x=>x.id===hermanoEnEdicion);
-      if(h){ h.nombre = nombre; h.roles = roles; }
-      hermanos.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-      cerrarModalHermano();
-      renderHermanos();
-      renderPrograma(mesActual);
-      toast('Cambios guardados.');
-    }else{
-      const { data, error } = await db
-        .from('hermanos')
-        .insert({ nombre, roles, activo:true })
-        .select('id, nombre, roles, activo')
-        .single();
-      if(error) throw error;
-
-      hermanos.push({ id:data.id, nombre:data.nombre, roles:data.roles || [], ausencias:[] });
-      hermanos.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
-      cerrarModalHermano();
-      renderHermanos();
-      toast('Hermano agregado.');
+  try {
+    if (hermanoEnEdicion) {
+      const { error } = await db.from("hermanos").update({ nombre, roles, updated_at: new Date().toISOString() }).eq("id", hermanoEnEdicion);
+      if (error) throw error;
+      const hermano = hermanos.find((item) => item.id === hermanoEnEdicion);
+      if (hermano) Object.assign(hermano, { nombre, roles });
+      hermanos.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+      toast("Cambios guardados.");
+    } else {
+      const { data, error } = await db.from("hermanos").insert({ nombre, roles, activo: true }).select("id,nombre,roles").single();
+      if (error) throw error;
+      hermanos.push({ id: data.id, nombre: data.nombre, roles: data.roles || [], ausencias: [] });
+      hermanos.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+      toast("Hermano agregado.");
     }
-  }catch(error){
-    console.error('Error guardando hermano:', error);
-    toast(error.message || 'No fue posible guardar al hermano.');
-  }finally{
-    guardarBtn.disabled = false;
+    cerrarModalHermano();
+    renderHermanos();
+    renderPrograma(mesActual);
+  } catch (error) {
+    console.error(error);
+    toast(error.message || "No fue posible guardar al hermano.");
+  } finally {
+    button.disabled = false;
   }
 }
 
-async function eliminarHermano(id){
-  if(!window.confirm('¿Deseas quitar a este hermano de la lista?')) return;
+async function eliminarHermano(id) {
+  if (!window.confirm("¿Deseas quitar a este hermano de la lista?")) return;
+  const { error } = await db.from("hermanos").update({ activo: false, updated_at: new Date().toISOString() }).eq("id", id);
+  if (error) {
+    console.error(error);
+    toast("No fue posible quitar al hermano.");
+    return;
+  }
+  hermanos = hermanos.filter((item) => item.id !== id);
+  renderHermanos();
+  renderPrograma(mesActual);
+  toast("Hermano eliminado.");
+}
 
-  const { error } = await db
-    .from('hermanos')
-    .update({ activo:false, updated_at:new Date().toISOString() })
-    .eq('id', id);
+function toggleAusenciaForm(id) {
+  document.getElementById(`ausencia-form-${id}`).classList.toggle("open");
+}
 
-  if(error){
-    console.error('Error quitando hermano:', error);
-    toast('No fue posible quitar al hermano.');
+async function agregarAusencia(hermanoId) {
+  const desde = document.getElementById(`ausencia-desde-${hermanoId}`).value;
+  const hasta = document.getElementById(`ausencia-hasta-${hermanoId}`).value;
+  if (!desde || !hasta) return toast("Indica el rango de fechas.");
+  if (hasta < desde) return toast('La fecha "hasta" debe ser posterior a "desde".');
+
+  const { data, error } = await db.from("ausencias").insert({ hermano_id: hermanoId, desde, hasta }).select("id,desde,hasta").single();
+  if (error) {
+    console.error(error);
+    toast("No fue posible registrar la ausencia.");
     return;
   }
 
-  hermanos = hermanos.filter(h=>h.id!==id);
-  guardarAusenciasLocales();
+  const hermano = hermanos.find((item) => item.id === hermanoId);
+  if (hermano) {
+    hermano.ausencias.push(data);
+    hermano.ausencias.sort((a, b) => a.desde.localeCompare(b.desde));
+  }
   renderHermanos();
   renderPrograma(mesActual);
-  toast('Hermano eliminado.');
+  toast("Ausencia registrada.");
 }
 
-function fmtRangoCorto(iso){
-  const d = new Date(iso+'T00:00:00');
-  return `${String(d.getDate()).padStart(2,'0')} ${MESES_ABR[d.getMonth()]}`;
-}
-
-function toggleAusenciaForm(id){
-  const form = document.getElementById(`ausencia-form-${id}`);
-  form.classList.toggle('open');
-}
-
-async function agregarAusencia(id){
-  const desde = document.getElementById(`ausencia-desde-${id}`).value;
-  const hasta = document.getElementById(`ausencia-hasta-${id}`).value;
-  if(!desde || !hasta){ toast('Indica el rango de fechas.'); return; }
-  if(hasta < desde){ toast('La fecha "hasta" debe ser posterior a "desde".'); return; }
-  const h = hermanos.find(x=>x.id===id);
-  if(!h.ausencias) h.ausencias = [];
-  h.ausencias.push({desde, hasta});
-  guardarAusenciasLocales();
+async function eliminarAusencia(hermanoId, ausenciaId) {
+  if (!window.confirm("¿Deseas eliminar esta ausencia?")) return;
+  const { error } = await db.from("ausencias").delete().eq("id", ausenciaId);
+  if (error) {
+    console.error(error);
+    toast("No fue posible eliminar la ausencia.");
+    return;
+  }
+  const hermano = hermanos.find((item) => item.id === hermanoId);
+  if (hermano) hermano.ausencias = hermano.ausencias.filter((item) => item.id !== ausenciaId);
   renderHermanos();
   renderPrograma(mesActual);
-  toast('Ausencia registrada. El generador no lo tomará en cuenta en esas fechas.');
+  toast("Ausencia eliminada.");
 }
 
-async function eliminarAusencia(id, idx){
-  const h = hermanos.find(x=>x.id===id);
-  h.ausencias.splice(idx,1);
-  guardarAusenciasLocales();
-  renderHermanos();
-  renderPrograma(mesActual);
-  toast('Ausencia eliminada.');
+function estaAusente(hermano, inicioISO, finISO) {
+  return (hermano.ausencias || []).some((ausencia) => !(finISO < ausencia.desde || inicioISO > ausencia.hasta));
 }
 
-function estaAusente(hermano, inicioISO, finISO){
-  return (hermano.ausencias||[]).some(a => !(finISO < a.desde || inicioISO > a.hasta));
-}
-
-/* ============================================================
-   PROGRAMA DE ASIGNACIONES
-   ============================================================ */
-function semanasDelMes(mesKey){
-  const [y,m] = mesKey.split('-').map(Number);
-  const primerDia = new Date(y, m-1, 1);
-  const ultimoDia = new Date(y, m, 0);
-
-  // retrocede al martes on/antes del día 1
-  let cursor = new Date(primerDia);
-  const dow = cursor.getDay(); // 0=domingo,2=martes
-  const diffAMartes = (dow - 2 + 7) % 7;
-  cursor.setDate(cursor.getDate() - diffAMartes);
-
+function semanasDelMes(mesKey) {
+  const [year, month] = mesKey.split("-").map(Number);
+  const primerDia = new Date(year, month - 1, 1);
+  const ultimoDia = new Date(year, month, 0);
+  const cursor = new Date(primerDia);
+  cursor.setDate(cursor.getDate() - ((cursor.getDay() - 2 + 7) % 7));
   const semanas = [];
-  while(cursor <= ultimoDia){
+  while (cursor <= ultimoDia) {
     const fin = new Date(cursor);
-    fin.setDate(fin.getDate()+5); // martes + 5 = domingo
-    semanas.push({inicio:new Date(cursor), fin});
-    cursor.setDate(cursor.getDate()+7);
+    fin.setDate(fin.getDate() + 5);
+    semanas.push({ inicio: new Date(cursor), fin });
+    cursor.setDate(cursor.getDate() + 7);
   }
   return semanas;
 }
-function fmtFecha(d){
-  return `${String(d.getDate()).padStart(2,'0')} ${MESES_ABR[d.getMonth()]}`;
-}
-function fmtRangoISO(d){
-  return d.toISOString().slice(0,10);
+
+function fmtFecha(date) {
+  return `${String(date.getDate()).padStart(2, "0")} ${MESES_ABR[date.getMonth()]}`;
 }
 
-function candidatosPara(role){
-  return hermanos.filter(h=>h.roles.includes(role));
+function fmtRangoCorto(iso) {
+  return fmtFecha(new Date(`${iso}T00:00:00`));
 }
 
-function elegirCandidato(role, usadosEnSemana, inicioISO, finISO){
-  const todos = candidatosPara(role); // orden estable, independiente de disponibilidad
-  if(todos.length===0) return null;
+function fmtRangoISO(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-  let startIdx = 0;
-  const lastId = rotacion[role];
-  if(lastId){
-    const idx = todos.findIndex(c=>c.id===lastId);
-    startIdx = idx>=0 ? idx+1 : 0;
-  }
+function candidatosPara(role) {
+  return hermanos.filter((hermano) => hermano.roles.includes(role));
+}
 
-  // 1ra pasada: no usado esta semana y disponible en esas fechas
-  for(let i=0;i<todos.length;i++){
-    const pos = (startIdx+i) % todos.length;
-    const c = todos[pos];
-    if(usadosEnSemana.has(c.id)) continue;
-    if(estaAusente(c, inicioISO, finISO)) continue;
-    rotacion[role] = c.id;
-    return c.id;
+function elegirCandidato(role, usados, inicioISO, finISO) {
+  const candidatos = candidatosPara(role);
+  if (!candidatos.length) return null;
+  let startIndex = 0;
+  if (rotacion[role]) {
+    const index = candidatos.findIndex((item) => item.id === rotacion[role]);
+    startIndex = index >= 0 ? index + 1 : 0;
   }
-  // 2da pasada: si todos los disponibles ya se usaron esta semana, se permite repetir
-  // pero se sigue respetando la ausencia
-  for(let i=0;i<todos.length;i++){
-    const pos = (startIdx+i) % todos.length;
-    const c = todos[pos];
-    if(estaAusente(c, inicioISO, finISO)) continue;
-    rotacion[role] = c.id;
-    return c.id;
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let index = 0; index < candidatos.length; index += 1) {
+      const candidato = candidatos[(startIndex + index) % candidatos.length];
+      if (pass === 0 && usados.has(candidato.id)) continue;
+      if (estaAusente(candidato, inicioISO, finISO)) continue;
+      rotacion[role] = candidato.id;
+      return candidato.id;
+    }
   }
-  // 3ra pasada: nadie disponible esa semana (todos ausentes) -> se deja sin asignar
   return null;
 }
 
-function generarPrograma(){
-  const mesKey = document.getElementById('mes-programa').value;
-  if(!mesKey){ toast('Selecciona un mes.'); return; }
-  const semanas = semanasDelMes(mesKey);
+function generarPrograma() {
+  const mesKey = document.getElementById("mes-programa").value;
+  if (!mesKey) return toast("Selecciona un mes.");
 
-  const nuevasSemanas = semanas.map(({inicio, fin})=>{
+  programas[mesKey] = semanasDelMes(mesKey).map(({ inicio, fin }, index) => {
     const inicioISO = fmtRangoISO(inicio);
     const finISO = fmtRangoISO(fin);
     const usados = new Set();
     const asign = {};
-    SLOTS.forEach(s=>{
-      const id = elegirCandidato(s.role, usados, inicioISO, finISO);
-      if(id) usados.add(id);
-      asign[s.key] = id || '';
+    SLOTS.forEach((slot) => {
+      const id = elegirCandidato(slot.role, usados, inicioISO, finISO);
+      if (id) usados.add(id);
+      asign[slot.key] = id || "";
     });
-    return {inicio:inicioISO, fin:finISO, asign};
+    return { semana: index + 1, inicio: inicioISO, fin: finISO, asign };
   });
 
-  programas[mesKey] = nuevasSemanas;
   mesActual = mesKey;
   renderPrograma(mesKey);
-  toast('Programa generado. Revisa y guarda los cambios.');
+  toast("Programa generado. Revisa y guarda los cambios.");
 }
 
-function nombrePorId(id){
-  const h = hermanos.find(x=>x.id===id);
-  return h ? h.nombre : '';
+function nombrePorId(id) {
+  return hermanos.find((item) => item.id === id)?.nombre || "";
 }
 
-function opcionesSelect(role, seleccionadoId, inicioISO, finISO){
-  const candidatos = candidatosPara(role);
-  let html = `<option value="">— Sin asignar —</option>`;
-  html += candidatos.map(c=>{
-    const ausente = estaAusente(c, inicioISO, finISO);
-    const label = ausente ? `🚫 ${c.nombre} (no disponible)` : c.nombre;
-    return `<option value="${c.id}" ${c.id===seleccionadoId?'selected':''}>${label}</option>`;
-  }).join('');
-  return html;
+function opcionesSelect(role, selectedId, inicioISO, finISO) {
+  return '<option value="">— Sin asignar —</option>' + candidatosPara(role).map((hermano) => {
+    const ausente = estaAusente(hermano, inicioISO, finISO);
+    const label = ausente ? `🚫 ${hermano.nombre} (no disponible)` : hermano.nombre;
+    return `<option value="${hermano.id}" ${hermano.id === selectedId ? "selected" : ""}>${escapeHTML(label)}</option>`;
+  }).join("");
 }
 
-const SLOTS = [
-  {key:'entrada', role:'entrada', label:'Entrada'},
-  {key:'auditorio1', role:'auditorio', label:'Auditorio 1'},
-  {key:'auditorio2', role:'auditorio', label:'Auditorio 2'},
-  {key:'audioVideo1', role:'audioVideo', label:'Audio y Video 1'},
-  {key:'audioVideo2', role:'audioVideo', label:'Audio y Video 2'},
-  {key:'microfonos1', role:'microfonos', label:'Micrófonos 1'},
-  {key:'microfonos2', role:'microfonos', label:'Micrófonos 2'},
-  {key:'plataforma', role:'plataforma', label:'Plataforma'},
-];
-
-function renderPrograma(mesKey){
+function renderPrograma(mesKey) {
   mesActual = mesKey;
-  const [y,m] = mesKey.split('-').map(Number);
-  document.getElementById('titulo-programa').textContent = `Programa de ${MESES_ABR[m-1]} ${y}`;
-  document.getElementById('print-subtitulo').textContent = `Programa de Audio y Video · Acomodadores — ${MESES_ABR[m-1]} ${y}`;
+  const [year, month] = mesKey.split("-").map(Number);
+  document.getElementById("titulo-programa").textContent = `Programa de ${MESES_ABR[month - 1]} ${year}`;
+  document.getElementById("print-subtitulo").textContent = `Programa de Audio y Video · Acomodadores — ${MESES_ABR[month - 1]} ${year}`;
 
   const semanas = programas[mesKey];
-  const cont = document.getElementById('semanas');
-
-  if(!semanas || semanas.length===0){
-    cont.innerHTML = `<div class="empty-state"><div class="glyph">🗓️</div>Aún no hay un programa generado para este mes.<br>Usa "Generar programa" para crearlo.</div>`;
+  const container = document.getElementById("semanas");
+  if (!semanas?.length) {
+    container.innerHTML = '<div class="empty-state"><div class="glyph">🗓️</div>Aún no hay un programa generado para este mes.<br>Usa "Generar programa" para crearlo.</div>';
     return;
   }
 
-  cont.innerHTML = semanas.map((sem, wi)=>{
-    const inicio = new Date(sem.inicio+'T00:00:00');
-    const fin = new Date(sem.fin+'T00:00:00');
-    const slotsHtml = SLOTS.map(s=>`
-      <div class="slot">
-        <label>${s.label}</label>
-        <select data-week="${wi}" data-slot="${s.key}" data-role="${s.role}" onchange="onSelectChange(this)">
-          ${opcionesSelect(s.role, sem.asign[s.key], sem.inicio, sem.fin)}
-        </select>
+  container.innerHTML = semanas.map((semana, weekIndex) => `
+    <div class="ticket">
+      <div class="ticket-date">
+        <span class="week-tag">Semana ${weekIndex + 1}</span>
+        <span class="num">${fmtFecha(new Date(`${semana.inicio}T00:00:00`))} – ${fmtFecha(new Date(`${semana.fin}T00:00:00`))}</span>
       </div>
-    `).join('');
-    return `
-      <div class="ticket">
-        <div class="ticket-date">
-          <span class="week-tag">Semana ${wi+1}</span>
-          <span class="num">${fmtFecha(inicio)} – ${fmtFecha(fin)}</span>
-        </div>
-        <div class="ticket-body">
-          ${slotsHtml}
-          <div class="conflict-note" id="conflict-${wi}">⚠ Un mismo hermano no debería repetirse esta semana.</div>
-        </div>
+      <div class="ticket-body">
+        ${SLOTS.map((slot) => `
+          <div class="slot">
+            <label>${slot.label}</label>
+            <select data-week="${weekIndex}" data-slot="${slot.key}" onchange="onSelectChange(this)">
+              ${opcionesSelect(slot.role, semana.asign[slot.key], semana.inicio, semana.fin)}
+            </select>
+          </div>
+        `).join("")}
+        <div class="conflict-note" id="conflict-${weekIndex}">⚠ Un mismo hermano no debería repetirse esta semana.</div>
       </div>
-    `;
-  }).join('');
+    </div>
+  `).join("");
 
-  semanas.forEach((_,wi)=>revisarConflictos(wi));
+  semanas.forEach((_, index) => revisarConflictos(index));
 }
 
-function onSelectChange(select){
-  const wi = Number(select.dataset.week);
-  const slot = select.dataset.slot;
-  programas[mesActual][wi].asign[slot] = select.value;
-  revisarConflictos(wi);
+function onSelectChange(select) {
+  programas[mesActual][Number(select.dataset.week)].asign[select.dataset.slot] = select.value;
+  revisarConflictos(Number(select.dataset.week));
 }
 
-function revisarConflictos(wi){
-  const sem = programas[mesActual][wi];
-  const vistos = {};
-  SLOTS.forEach(s=>{
-    const id = sem.asign[s.key];
-    if(!id) return;
-    vistos[id] = (vistos[id]||0)+1;
+function revisarConflictos(weekIndex) {
+  const asignaciones = programas[mesActual][weekIndex].asign;
+  const conteos = {};
+  SLOTS.forEach((slot) => {
+    const id = asignaciones[slot.key];
+    if (id) conteos[id] = (conteos[id] || 0) + 1;
   });
-  const hayConflicto = Object.values(vistos).some(n=>n>1);
-  document.querySelectorAll(`select[data-week="${wi}"]`).forEach(sel=>{
-    const id = sem.asign[sel.dataset.slot];
-    sel.classList.toggle('conflict', id && vistos[id]>1);
+  const hayConflicto = Object.values(conteos).some((count) => count > 1);
+  document.querySelectorAll(`select[data-week="${weekIndex}"]`).forEach((select) => {
+    const id = asignaciones[select.dataset.slot];
+    select.classList.toggle("conflict", Boolean(id && conteos[id] > 1));
   });
-  const nota = document.getElementById(`conflict-${wi}`);
-  if(nota) nota.classList.toggle('show', hayConflicto);
+  document.getElementById(`conflict-${weekIndex}`)?.classList.toggle("show", hayConflicto);
 }
 
-async function guardarPrograma(){
-  storageSet('programas', programas);
-  storageSet('rotacion', rotacion);
-  toast('Programa guardado.');
-}
-
-function generarPDF(){
+async function guardarPrograma() {
   const semanas = programas[mesActual];
-  if(!semanas || semanas.length===0){ toast('Primero genera el programa de este mes.'); return; }
-  if(!window.jspdf){ toast('No se pudo cargar el generador de PDF. Revisa tu conexión.'); return; }
+  if (!semanas?.length) return toast("Primero genera el programa.");
+
+  const rows = semanas.map((semana, index) => ({
+    mes: mesActual,
+    semana: index + 1,
+    inicio: semana.inicio,
+    fin: semana.fin,
+    asignaciones: semana.asign,
+    updated_at: new Date().toISOString(),
+  }));
+
+  const { error } = await db.from("programas").upsert(rows, { onConflict: "mes,semana" });
+  if (error) {
+    console.error(error);
+    toast("No fue posible guardar el programa.");
+    return;
+  }
+  storageSet("rotacion", rotacion);
+  await cargarProgramas();
+  renderPrograma(mesActual);
+  toast("Programa guardado en Supabase.");
+}
+
+function verParticipacion(id) {
+  const hermano = hermanos.find((item) => item.id === id);
+  if (!hermano) return;
+  const hoy = new Date();
+  const mesPasado = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const mesKey = `${mesPasado.getFullYear()}-${String(mesPasado.getMonth() + 1).padStart(2, "0")}`;
+  const semanas = programas[mesKey] || [];
+  const conteo = Object.fromEntries(ROLES.map((role) => [role.key, 0]));
+  let total = 0;
+  semanas.forEach((semana) => SLOTS.forEach((slot) => {
+    if (semana.asign[slot.key] === id) {
+      conteo[slot.role] += 1;
+      total += 1;
+    }
+  }));
+
+  document.getElementById("participacion-nombre").textContent = hermano.nombre;
+  document.getElementById("participacion-mes").textContent = `Participación en ${MESES_ABR[mesPasado.getMonth()]} ${mesPasado.getFullYear()}`;
+  document.getElementById("participacion-total").textContent = total;
+  document.getElementById("participacion-desglose").innerHTML = semanas.length
+    ? ROLES.filter((role) => hermano.roles.includes(role.key)).map((role) => `<div class="row" style="justify-content:space-between;padding:8px 2px;border-bottom:1px solid var(--line);"><span>${role.label}</span><strong class="mono">${conteo[role.key]}</strong></div>`).join("")
+    : '<p class="hint">No hay un programa guardado para ese mes.</p>';
+  document.getElementById("modal-participacion").classList.add("open");
+}
+
+function cerrarModalParticipacion() {
+  document.getElementById("modal-participacion").classList.remove("open");
+}
+
+function generarPDF() {
+  const semanas = programas[mesActual];
+  if (!semanas?.length) return toast("Primero genera el programa de este mes.");
+  if (!window.jspdf) return toast("No se pudo cargar el generador de PDF.");
 
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({orientation:'landscape', unit:'pt', format:'a4'});
-  const [y,m] = mesActual.split('-').map(Number);
-  const mesLabel = `${MESES_ABR[m-1]} ${y}`;
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  const [year, month] = mesActual.split("-").map(Number);
+  const rango = (semana) => `${fmtRangoCorto(semana.inicio)} – ${fmtRangoCorto(semana.fin)}`;
+  const nombre = (id) => id ? nombrePorId(id) : "—";
 
-  const rango = (sem)=>{
-    const ini = new Date(sem.inicio+'T00:00:00');
-    const fin = new Date(sem.fin+'T00:00:00');
-    return `${fmtFecha(ini)} – ${fmtFecha(fin)}`;
-  };
-  const nom = (id)=> id ? nombrePorId(id) : '—';
-
-  // Encabezado
-  doc.setFont('helvetica','bold');
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
-  doc.text('Olivos del Norte', 40, 40);
+  doc.text("Olivos del Norte", 40, 40);
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(11);
-  doc.setFont('helvetica','normal');
-  doc.text(`Programa de Audio y Video · Acomodadores — ${mesLabel}`, 40, 58);
+  doc.text(`Programa de Audio y Video · Acomodadores — ${MESES_ABR[month - 1]} ${year}`, 40, 58);
 
-  // Tabla Acomodadores
   doc.autoTable({
     startY: 74,
-    head: [['Martes – Domingo','Entrada','Auditorio 1','Auditorio 2']],
-    body: semanas.map(sem=>[rango(sem), nom(sem.asign.entrada), nom(sem.asign.auditorio1), nom(sem.asign.auditorio2)]),
-    headStyles:{fillColor:[32,36,43], textColor:255, fontStyle:'bold'},
-    styles:{fontSize:9.5, cellPadding:6},
-    theme:'grid',
-    margin:{left:40, right:40},
+    head: [["Martes – Domingo", "Entrada", "Auditorio 1", "Auditorio 2"]],
+    body: semanas.map((semana) => [rango(semana), nombre(semana.asign.entrada), nombre(semana.asign.auditorio1), nombre(semana.asign.auditorio2)]),
+    headStyles: { fillColor: [32, 36, 43], textColor: 255 },
+    styles: { fontSize: 9.5, cellPadding: 6 },
+    theme: "grid",
+    margin: { left: 40, right: 40 },
   });
 
-  // Tabla Audio y Video
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 22,
-    head: [['Martes – Domingo','Audio y Video 1','Audio y Video 2','Micrófonos 1','Micrófonos 2','Plataforma']],
-    body: semanas.map(sem=>[
-      rango(sem),
-      nom(sem.asign.audioVideo1), nom(sem.asign.audioVideo2),
-      nom(sem.asign.microfonos1), nom(sem.asign.microfonos2),
-      nom(sem.asign.plataforma)
-    ]),
-    headStyles:{fillColor:[62,124,110], textColor:255, fontStyle:'bold'},
-    styles:{fontSize:9.5, cellPadding:6},
-    theme:'grid',
-    margin:{left:40, right:40},
-  });
-
-  // Notas
-  let yPos = doc.lastAutoTable.finalY + 26;
-  const pageHeight = doc.internal.pageSize.getHeight();
-  if(yPos > pageHeight - 90){
-    doc.addPage();
-    yPos = 40;
-  }
-  doc.setFont('helvetica','bold');
-  doc.setFontSize(11);
-  doc.text('Notas:', 40, yPos);
-  doc.setFont('helvetica','normal');
-  doc.setFontSize(9.5);
-
-  const notas = [
-    'Por favor estemos presentes para atender nuestras asignaciones al menos 30 minutos antes que inicie la reunión; si no puedes atender, infórmalo con anticipación.',
-    'Uno de los acomodadores de auditorio acompañará al de entrada a inspeccionar el estacionamiento (chaleco reflectivo y linterna); el otro vigilará la puerta durante la inspección.',
-    'El acomodador de entrada cerrará la puerta 15 minutos después de iniciada la reunión.'
-  ];
-  let cursorY = yPos + 16;
-  const anchoUtil = doc.internal.pageSize.getWidth() - 80;
-  notas.forEach((nota, i)=>{
-    const lineas = doc.splitTextToSize(`${i+1}. ${nota}`, anchoUtil);
-    doc.text(lineas, 40, cursorY);
-    cursorY += lineas.length * 12 + 4;
+    head: [["Martes – Domingo", "Audio y Video 1", "Audio y Video 2", "Micrófonos 1", "Micrófonos 2", "Plataforma"]],
+    body: semanas.map((semana) => [rango(semana), nombre(semana.asign.audioVideo1), nombre(semana.asign.audioVideo2), nombre(semana.asign.microfonos1), nombre(semana.asign.microfonos2), nombre(semana.asign.plataforma)]),
+    headStyles: { fillColor: [62, 124, 110], textColor: 255 },
+    styles: { fontSize: 9.5, cellPadding: 6 },
+    theme: "grid",
+    margin: { left: 40, right: 40 },
   });
 
   doc.save(`Programa_Olivos_del_Norte_${mesActual}.pdf`);
-  toast('PDF descargado.');
+  toast("PDF descargado.");
 }
 
-/* ============================================================
-   CUENTAS
-   ============================================================ */
-async function agregarCuenta(){
-  const fecha = document.getElementById('c-fecha').value;
-  const tipo = document.getElementById('c-tipo').value;
-  const gastos = parseFloat(document.getElementById('c-gastos').value) || 0;
-  const obra = parseFloat(document.getElementById('c-obra').value) || 0;
-  const generador = document.getElementById('c-generador').value.trim();
-  const verificador = document.getElementById('c-verificador').value.trim();
+async function agregarCuenta() {
+  const cuenta = {
+    fecha: document.getElementById("c-fecha").value,
+    tipo: document.getElementById("c-tipo").value,
+    gastos: Number(document.getElementById("c-gastos").value) || 0,
+    obra: Number(document.getElementById("c-obra").value) || 0,
+    generador: document.getElementById("c-generador").value.trim(),
+    verificador: document.getElementById("c-verificador").value.trim(),
+  };
 
-  if(!fecha){ toast('Selecciona una fecha.'); return; }
-  if(!generador || !verificador){ toast('Indica el generador y el verificador del conteo.'); return; }
-  if(gastos===0 && obra===0){ toast('Registra al menos un monto mayor a cero.'); return; }
+  if (!cuenta.fecha) return toast("Selecciona una fecha.");
+  if (!cuenta.generador || !cuenta.verificador) return toast("Indica el generador y el verificador del conteo.");
+  if (!cuenta.gastos && !cuenta.obra) return toast("Registra al menos un monto mayor a cero.");
 
-  cuentas.push({id:'c'+Date.now(), fecha, tipo, gastos, obra, generador, verificador});
-  storageSet('cuentas', cuentas);
-
-  document.getElementById('c-gastos').value='';
-  document.getElementById('c-obra').value='';
-  document.getElementById('c-generador').value='';
-  document.getElementById('c-verificador').value='';
-
-  renderCuentas();
-  toast('Registro guardado.');
-}
-
-async function eliminarCuenta(id){
-  cuentas = cuentas.filter(c=>c.id!==id);
-  storageSet('cuentas', cuentas);
-  renderCuentas();
-  toast('Registro eliminado.');
-}
-
-function limpiarFiltroCuentas(){
-  document.getElementById('filtro-mes-cuentas').value='';
-  renderCuentas();
-}
-
-function moneda(n){
-  return 'Q ' + n.toLocaleString('es-GT', {minimumFractionDigits:2, maximumFractionDigits:2});
-}
-
-function renderCuentas(){
-  const filtro = document.getElementById('filtro-mes-cuentas').value; // "YYYY-MM"
-  let lista = [...cuentas].sort((a,b)=> b.fecha.localeCompare(a.fecha));
-  if(filtro){
-    lista = lista.filter(c=>c.fecha.startsWith(filtro));
+  const { data, error } = await db.from("cuentas").insert(cuenta).select("id,fecha,tipo,gastos,obra,generador,verificador").single();
+  if (error) {
+    console.error(error);
+    toast("No fue posible guardar el registro.");
+    return;
   }
 
-  const cuerpo = document.getElementById('cuerpo-cuentas');
-  const vacio = document.getElementById('cuentas-vacio');
-
-  if(lista.length===0){
-    cuerpo.innerHTML='';
-    vacio.style.display='block';
-  } else {
-    vacio.style.display='none';
-    cuerpo.innerHTML = lista.map(c=>{
-      const total = c.gastos + c.obra;
-      const tagClass = c.tipo==='Entre semana' ? 'tag-entresemana' : 'tag-finsemana';
-      const fechaObj = new Date(c.fecha+'T00:00:00');
-      return `
-        <tr>
-          <td class="mono">${fechaObj.toLocaleDateString('es-GT',{day:'2-digit',month:'short',year:'numeric'})}</td>
-          <td><span class="tag-reunion ${tagClass}">${c.tipo}</span></td>
-          <td class="num">${moneda(c.gastos)}</td>
-          <td class="num">${moneda(c.obra)}</td>
-          <td class="num"><strong>${moneda(total)}</strong></td>
-          <td>${c.generador || c.responsable || ''}</td>
-          <td>${c.verificador || ''}</td>
-          <td class="no-print ledger-actions">
-            <button class="btn btn-sm btn-danger" onclick="eliminarCuenta('${c.id}')">✕</button>
-          </td>
-        </tr>
-      `;
-    }).join('');
-  }
-
-  const totGastos = lista.reduce((s,c)=>s+c.gastos,0);
-  const totObra = lista.reduce((s,c)=>s+c.obra,0);
-  document.getElementById('sum-gastos').textContent = moneda(totGastos);
-  document.getElementById('sum-obra').textContent = moneda(totObra);
-  document.getElementById('sum-total').textContent = moneda(totGastos+totObra);
+  cuentas.push({ ...data, gastos: Number(data.gastos), obra: Number(data.obra) });
+  document.getElementById("c-gastos").value = "";
+  document.getElementById("c-obra").value = "";
+  document.getElementById("c-generador").value = "";
+  document.getElementById("c-verificador").value = "";
+  renderCuentas();
+  toast("Registro guardado en Supabase.");
 }
 
-function exportarExcel(){
-  if(cuentas.length===0){ toast('No hay registros para exportar.'); return; }
-  const filas = [...cuentas].sort((a,b)=>a.fecha.localeCompare(b.fecha)).map(c=>({
-    'Fecha': c.fecha,
-    'Reunión': c.tipo,
-    'Gastos de la congregación (Q)': c.gastos,
-    'Obra mundial (Q)': c.obra,
-    'Total (Q)': c.gastos + c.obra,
-    'Generador': c.generador || c.responsable || '',
-    'Verificador': c.verificador || ''
+async function eliminarCuenta(id) {
+  if (!window.confirm("¿Deseas eliminar este registro?")) return;
+  const { error } = await db.from("cuentas").delete().eq("id", id);
+  if (error) {
+    console.error(error);
+    toast("No fue posible eliminar el registro.");
+    return;
+  }
+  cuentas = cuentas.filter((item) => item.id !== id);
+  renderCuentas();
+  toast("Registro eliminado.");
+}
+
+function limpiarFiltroCuentas() {
+  document.getElementById("filtro-mes-cuentas").value = "";
+  renderCuentas();
+}
+
+function moneda(value) {
+  return `Q ${Number(value).toLocaleString("es-GT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function renderCuentas() {
+  const filtro = document.getElementById("filtro-mes-cuentas").value;
+  const lista = [...cuentas]
+    .filter((cuenta) => !filtro || cuenta.fecha.startsWith(filtro))
+    .sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  const cuerpo = document.getElementById("cuerpo-cuentas");
+  const vacio = document.getElementById("cuentas-vacio");
+  vacio.style.display = lista.length ? "none" : "block";
+  cuerpo.innerHTML = lista.map((cuenta) => {
+    const total = cuenta.gastos + cuenta.obra;
+    const tagClass = cuenta.tipo === "Entre semana" ? "tag-entresemana" : "tag-finsemana";
+    return `
+      <tr>
+        <td class="mono">${new Date(`${cuenta.fecha}T00:00:00`).toLocaleDateString("es-GT", { day: "2-digit", month: "short", year: "numeric" })}</td>
+        <td><span class="tag-reunion ${tagClass}">${escapeHTML(cuenta.tipo)}</span></td>
+        <td class="num">${moneda(cuenta.gastos)}</td>
+        <td class="num">${moneda(cuenta.obra)}</td>
+        <td class="num"><strong>${moneda(total)}</strong></td>
+        <td>${escapeHTML(cuenta.generador)}</td>
+        <td>${escapeHTML(cuenta.verificador)}</td>
+        <td class="no-print ledger-actions"><button class="btn btn-sm btn-danger" onclick="eliminarCuenta('${cuenta.id}')">✕</button></td>
+      </tr>
+    `;
+  }).join("");
+
+  const gastos = lista.reduce((sum, item) => sum + item.gastos, 0);
+  const obra = lista.reduce((sum, item) => sum + item.obra, 0);
+  document.getElementById("sum-gastos").textContent = moneda(gastos);
+  document.getElementById("sum-obra").textContent = moneda(obra);
+  document.getElementById("sum-total").textContent = moneda(gastos + obra);
+}
+
+function exportarExcel() {
+  if (!cuentas.length) return toast("No hay registros para exportar.");
+  const filas = [...cuentas].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((cuenta) => ({
+    Fecha: cuenta.fecha,
+    Reunión: cuenta.tipo,
+    "Gastos de la congregación (Q)": cuenta.gastos,
+    "Obra mundial (Q)": cuenta.obra,
+    "Total (Q)": cuenta.gastos + cuenta.obra,
+    Generador: cuenta.generador,
+    Verificador: cuenta.verificador,
   }));
-  const totGastos = cuentas.reduce((s,c)=>s+c.gastos,0);
-  const totObra = cuentas.reduce((s,c)=>s+c.obra,0);
-  filas.push({});
-  filas.push({'Fecha':'TOTAL','Gastos de la congregación (Q)':totGastos,'Obra mundial (Q)':totObra,'Total (Q)':totGastos+totObra});
-
   const ws = XLSX.utils.json_to_sheet(filas);
-  ws['!cols'] = [{wch:12},{wch:16},{wch:26},{wch:16},{wch:14},{wch:22},{wch:22}];
+  ws["!cols"] = [{ wch: 12 }, { wch: 16 }, { wch: 26 }, { wch: 16 }, { wch: 14 }, { wch: 22 }, { wch: 22 }];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Cuentas');
-  XLSX.writeFile(wb, `Cuentas_Olivos_del_Norte_${new Date().toISOString().slice(0,10)}.xlsx`);
-  toast('Excel descargado.');
+  XLSX.utils.book_append_sheet(wb, ws, "Cuentas");
+  XLSX.writeFile(wb, `Cuentas_Olivos_del_Norte_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  toast("Excel descargado.");
 }
 
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
+}
 
-document.getElementById('login-form').addEventListener('submit', async event=>{
+document.getElementById("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-
-  const email = document.getElementById('login-email').value.trim();
-  const password = document.getElementById('login-password').value;
-  const button = document.getElementById('login-btn');
-  const errorBox = document.getElementById('login-error');
-
-  errorBox.style.display = 'none';
-  errorBox.textContent = '';
+  const email = document.getElementById("login-email").value.trim();
+  const password = document.getElementById("login-password").value;
+  const button = document.getElementById("login-btn");
+  const errorBox = document.getElementById("login-error");
   button.disabled = true;
-  button.textContent = 'Ingresando...';
-
-  try{
+  button.textContent = "Ingresando...";
+  errorBox.style.display = "none";
+  try {
     await iniciarSesion(email, password);
     mostrarAplicacion();
     await init();
-  }catch(error){
-    console.error('Error de inicio de sesión:', error);
-    errorBox.textContent = error.message === 'Invalid login credentials'
-      ? 'Correo o contraseña incorrectos.'
-      : 'No fue posible iniciar sesión.';
-    errorBox.style.display = 'block';
-  }finally{
+  } catch (error) {
+    console.error(error);
+    errorBox.textContent = error.message === "Invalid login credentials" ? "Correo o contraseña incorrectos." : "No fue posible iniciar sesión.";
+    errorBox.style.display = "block";
+  } finally {
     button.disabled = false;
-    button.textContent = 'Iniciar sesión';
+    button.textContent = "Iniciar sesión";
   }
 });
 
-db.auth.onAuthStateChange((event, session)=>{
-  if(event === 'SIGNED_OUT' || !session) mostrarLogin();
+db.auth.onAuthStateChange((event, session) => {
+  if (event === "SIGNED_OUT" || !session) mostrarLogin();
 });
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (document.getElementById("modal-hermano").classList.contains("open")) cerrarModalHermano();
+  if (document.getElementById("modal-participacion").classList.contains("open")) cerrarModalParticipacion();
+});
+
+document.getElementById("mes-programa").addEventListener("change", (event) => renderPrograma(event.target.value));
 
 iniciarApp();
-
-document.addEventListener('keydown', (e)=>{
-  if(e.key==='Escape'){
-    const modal = document.getElementById('modal-hermano');
-    if(modal.classList.contains('open')) cerrarModalHermano();
-    const modalP = document.getElementById('modal-participacion');
-    if(modalP.classList.contains('open')) cerrarModalParticipacion();
-  }
-});
-
-document.getElementById('mes-programa').addEventListener('change', (e)=>{
-  const mesKey = e.target.value;
-  renderPrograma(mesKey);
-});
