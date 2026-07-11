@@ -91,7 +91,7 @@
       <!-- Hermanos -->
       <div class="card">
         <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:2px;">
-          <h2 class="section-title" style="margin:0;">Hermanos disponibles</h2>
+          <h2 class="section-title" style="margin:0;">👤 Hermanos disponibles</h2>
           <button class="btn btn-gold btn-sm" onclick="abrirModalHermano()">＋ Nuevo</button>
         </div>
         <p class="section-sub">Marca en qué asignaciones puede servir cada hermano.</p>
@@ -142,7 +142,7 @@
   <section id="tab-cuentas" class="stack" style="display:none;">
 
     <div class="card">
-      <h2 class="section-title">Registro de donativos</h2>
+      <h2 class="section-title">➕ Registrar donativos de la reunión</h2>
       <p class="section-sub">Anota lo recaudado en cada reunión y quién lo contó / entregó.</p>
       <div class="row">
         <div class="field">
@@ -170,7 +170,7 @@
         </div>
         <div class="field" style="width:150px;">
           <label>Verificador</label>
-          <input type="text" id="c-verificador" placeholder="Ej. Luis Aguilar">
+          <input type="text" id="c-verificador" placeholder="Salvador Paz">
         </div>
         <button class="btn btn-teal" onclick="agregarCuenta()">Guardar registro</button>
       </div>
@@ -226,7 +226,7 @@
 
 </div>
 
-<footer class="foot">Olivos del Norte · Herramienta interna de audio y video / acomodadores y cuentas — acceso privado.</footer>
+<footer class="foot">Olivos del Norte · Herramienta interna de audio y video / acomodadores y cuentas — acceso privado mediante Supabase Auth.</footer>
 <div id="toast"></div>
 
 <div class="modal-backdrop" id="modal-hermano" onclick="if(event.target===this) cerrarModalHermano()">
